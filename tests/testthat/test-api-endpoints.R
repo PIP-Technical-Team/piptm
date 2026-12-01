@@ -1046,6 +1046,28 @@ test_that("GET /table returns exact user-facing 422 messages for missing survey,
   )
 
   # 5. filter_base category code matches 0 rows in load_surveys().
+  # The survey's `area` column must be stored as int32 codes (the pipeline's
+  # schema), as a string-typed column is reported separately as unfilterable.
+  # Rewrite the fixture file with an int32 `area` so this test exercises the
+  # genuine "valid column, no matching rows" branch.
+  arrow::write_parquet(
+    data.table::data.table(
+      country_code   = "COL",
+      surveyid_year  = 2010L,
+      welfare_type   = "INC",
+      version        = "v01_v01",
+      pip_id         = "COL_2010_ECH_INC_ALL",
+      survey_acronym = "ECH",
+      welfare_ppp_2021_01_02 = as.numeric(1:10),
+      weight         = rep(1, 10L),
+      gender         = rep_len(c(0L, 1L), 10L),
+      area           = rep_len(c(0L, 1L), 10L)
+    ),
+    file.path(
+      fx$tmp_arrow, "country_code=COL", "surveyid_year=2010",
+      "welfare_type=INC", "version=v01_v01", "data.parquet"
+    )
+  )
   # COL_2010_ECH_INC_ALL's "area" fixture column has only 2 registered
   # categories (string codes "urban"/"rural"; see helper-fixtures.R `area`
   # registry entry). Guard that "999" is outside that actual code domain so

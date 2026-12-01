@@ -103,6 +103,163 @@
 }
 
 # ---------------------------------------------------------------------------
+# Schema-conflict diagnostics (failure path only)
+# ---------------------------------------------------------------------------
+
+#' Read the Arrow type of selected columns for each Parquet file
+#'
+#' Reads only Parquet footer metadata. Intended for failure-path diagnosis, not
+#' the normal load path (each file read is a network round-trip).
+#'
+#' @param parquet_files Character vector of Parquet file paths (one per survey).
+#' @param columns Character vector of column names to inspect. When empty, all
+#'   non-welfare columns present in each file are inspected.
+#'
+#' @return A `data.table` with columns `idx` (position in `parquet_files`),
+#'   `column`, and `type` (Arrow type string, e.g. `"int32"`).
+#' @keywords internal
+.survey_column_types <- function(parquet_files, columns) {
+  rows <- lapply(seq_along(parquet_files), function(i) {
+    schema <- arrow::open_dataset(parquet_files[[i]], format = "parquet")$schema
+    nms <- if (length(columns) > 0L) {
+      intersect(columns, schema$names)
+    } else {
+      schema$names[!startsWith(schema$names, "welfare_ppp_")]
+    }
+    data.table::data.table(
+      idx    = rep(i, length(nms)),
+      column = nms,
+      type   = vapply(
+        nms,
+        function(n) schema$GetFieldByName(n)$type$ToString(),
+        character(1L),
+        USE.NAMES = FALSE
+      )
+    )
+  })
+  data.table::rbindlist(rows)
+}
+
+#' Identify surveys whose column type differs from the rest of the request
+#'
+#' For every column carried by more than one survey with more than one distinct
+#' Arrow type, the most common type is the reference (ties favour an integer
+#' type, the pipeline's documented schema) and every survey deviating from it
+#' is reported.
+#'
+#' @param types A `data.table` from [.survey_column_types()].
+#'
+#' @return A `data.table` with columns `idx` and `column` for each deviating
+#'   survey/column pair (zero rows when no conflict exists).
+#' @keywords internal
+.find_schema_conflicts <- function(types) {
+  empty <- data.table::data.table(idx = integer(0L), column = character(0L))
+  if (nrow(types) == 0L) return(empty)
+
+  out <- lapply(split(types, by = "column"), function(tc) {
+    if (data.table::uniqueN(tc$type) < 2L) return(NULL)
+    counts <- sort(table(tc$type), decreasing = TRUE)
+    top    <- names(counts)[counts == max(counts)]
+    int_top <- top[grepl("^u?int", top)]
+    ref    <- if (length(int_top) > 0L) int_top[[1L]] else sort(top)[[1L]]
+    tc[type != ref, list(idx, column)]
+  })
+  out <- data.table::rbindlist(out)
+  if (nrow(out) == 0L) empty else out
+}
+
+#' Abort with a user-facing message when survey files disagree on column types
+#'
+#' Called from the error handler around the Arrow read. Returns invisibly (so
+#' the caller re-signals the original error) when no conflict is found or the
+#' diagnosis itself fails.
+#'
+#' @param parquet_files Character vector of Parquet files, one per row of
+#'   `entries_dt` in the same order.
+#' @param entries_dt Manifest subset of the surveys being loaded.
+#' @param columns Character vector of columns to compare (empty = all).
+#' @param release Release ID used to resolve UI labels.
+#'
+#' @keywords internal
+.abort_on_schema_conflict <- function(parquet_files, entries_dt, columns, release) {
+  conflicts <- tryCatch(
+    .find_schema_conflicts(.survey_column_types(parquet_files, columns)),
+    error = function(e) NULL
+  )
+  if (is.null(conflicts) || nrow(conflicts) == 0L) {
+    return(invisible(NULL))
+  }
+
+  bad_ids  <- unique(entries_dt$pip_id[conflicts$idx])
+  bad_cols <- unique(conflicts$column)
+  labels   <- paste(.piptm_covariate_labels(bad_cols, release = release), collapse = ", ")
+  plural   <- length(bad_ids) > 1L
+
+  piptm_abort(
+    c(
+      "Survey files store {.val {bad_cols}} with different Arrow types and cannot be combined.",
+      "i" = "Affected survey{?s}: {.val {bad_ids}}",
+      "i" = "Regenerate the affected Parquet file(s) so the column types match the pipeline schema."
+    ),
+    user_message = sprintf(
+      "%s %s could not be combined with the other selected surveys because %s %s data is stored in a different format. Please remove %s from your selection and try again.",
+      if (plural) "Surveys" else "Survey",
+      paste(bad_ids, collapse = ", "),
+      if (plural) "their" else "its",
+      labels,
+      if (plural) "them" else "it"
+    )
+  )
+}
+
+#' Abort when a sample filter targets a string-typed (legacy) column
+#'
+#' Sample filters carry integer codes; a column stored as strings can never
+#' match them, which would otherwise be reported as "no observations matched
+#' your filters". Returns invisibly when every filter column is filterable or
+#' the diagnosis itself fails.
+#'
+#' @inheritParams .abort_on_schema_conflict
+#' @param filter_vars Character vector of filter variable names.
+#'
+#' @keywords internal
+.abort_on_unfilterable_columns <- function(parquet_files, entries_dt, filter_vars, release) {
+  types <- tryCatch(
+    .survey_column_types(parquet_files, filter_vars),
+    error = function(e) NULL
+  )
+  if (is.null(types) || nrow(types) == 0L) {
+    return(invisible(NULL))
+  }
+  bad <- types[grepl("string|dictionary", type)]
+  if (nrow(bad) == 0L) {
+    return(invisible(NULL))
+  }
+
+  bad_ids  <- unique(entries_dt$pip_id[bad$idx])
+  bad_cols <- unique(bad$column)
+  labels   <- paste(.piptm_covariate_labels(bad_cols, release = release), collapse = ", ")
+  plural   <- length(bad_ids) > 1L
+
+  piptm_abort(
+    c(
+      "Sample filter column(s) {.val {bad_cols}} are stored as strings and cannot match integer filter codes.",
+      "i" = "Affected survey{?s}: {.val {bad_ids}}",
+      "i" = "Regenerate the affected Parquet file(s) so the column types match the pipeline schema."
+    ),
+    user_message = sprintf(
+      "%s %s %s %s %s data in a format that cannot be filtered. Remove the filter or choose %s.",
+      if (plural) "Surveys" else "Survey",
+      paste(bad_ids, collapse = ", "),
+      if (plural) "store" else "stores",
+      if (plural) "their" else "its",
+      labels,
+      if (plural) "different surveys" else "a different survey"
+    )
+  )
+}
+
+# ---------------------------------------------------------------------------
 # load_survey_microdata()
 # ---------------------------------------------------------------------------
 
@@ -566,52 +723,92 @@ load_surveys <- function(entries_dt, ppp = 2021L, cols = NULL,
   # surveys whose schema lacks some dimension columns (e.g. a survey without
   # the "area" column): those columns are omitted here and NA-filled downstream
   # by table_maker().
-  ds <- arrow::open_dataset(parquet_files, format = "parquet")
   original_cols <- cols
 
-  if (!is.null(cols)) {
-    # Translate logical "welfare" → physical column name. Always ensure
-    # pip_id (integrity check), target_col (welfare), and weight are included
-    # regardless of what the caller requested.
-    physical_cols <- cols
-    physical_cols[physical_cols == "welfare"] <- target_col
-    physical_cols <- union(physical_cols, filter_vars)
-    physical_cols <- union(physical_cols, c("pip_id", target_col, "weight"))
-    # Only select columns that actually exist in the unified schema.
-    safe_cols <- intersect(physical_cols, ds$schema$names)
-    # Warn for non-welfare columns that are absent from the unified schema.
-    # Columns in auto_or_welfare_cols are never surfaced in this warning:
-    #   - welfare-variant columns are handled by PPP selection above
-    #   - "weight" and "pip_id" are auto-fetched unconditionally, so a
-    #     schema miss on either is handled separately (not a user error).
-    auto_or_welfare_cols <- unique(c(all_welfare_vars, target_col, "welfare",
-                                     "weight", "pip_id"))
-    dropped_requested  <- setdiff(setdiff(physical_cols, safe_cols), auto_or_welfare_cols)
-    if (length(dropped_requested) > 0L)
-      cli::cli_warn(
-        "Requested column(s) absent from Arrow schema and skipped: {.val {dropped_requested}}"
-      )
-    ds <- dplyr::select(ds, dplyr::all_of(safe_cols))
-  }
+  .read_arrow <- function() {
+    ds <- arrow::open_dataset(parquet_files, format = "parquet")
 
-  if (!is.null(normalized_filter_base)) {
-    for (varname in names(normalized_filter_base)) {
-      allowed_vals <- normalized_filter_base[[varname]]
-      ds <- dplyr::filter(ds, .data[[varname]] %in% allowed_vals)
+    if (!is.null(cols)) {
+      # Translate logical "welfare" → physical column name. Always ensure
+      # pip_id (integrity check), target_col (welfare), and weight are included
+      # regardless of what the caller requested.
+      physical_cols <- cols
+      physical_cols[physical_cols == "welfare"] <- target_col
+      physical_cols <- union(physical_cols, filter_vars)
+      physical_cols <- union(physical_cols, c("pip_id", target_col, "weight"))
+      # Only select columns that actually exist in the unified schema.
+      safe_cols <- intersect(physical_cols, ds$schema$names)
+      # Warn for non-welfare columns that are absent from the unified schema.
+      # Columns in auto_or_welfare_cols are never surfaced in this warning:
+      #   - welfare-variant columns are handled by PPP selection above
+      #   - "weight" and "pip_id" are auto-fetched unconditionally, so a
+      #     schema miss on either is handled separately (not a user error).
+      auto_or_welfare_cols <- unique(c(all_welfare_vars, target_col, "welfare",
+                                       "weight", "pip_id"))
+      dropped_requested  <- setdiff(setdiff(physical_cols, safe_cols), auto_or_welfare_cols)
+      if (length(dropped_requested) > 0L)
+        cli::cli_warn(
+          "Requested column(s) absent from Arrow schema and skipped: {.val {dropped_requested}}"
+        )
+      ds <- dplyr::select(ds, dplyr::all_of(safe_cols))
     }
+
+    if (!is.null(normalized_filter_base)) {
+      for (varname in names(normalized_filter_base)) {
+        allowed_vals <- normalized_filter_base[[varname]]
+        ds <- dplyr::filter(ds, .data[[varname]] %in% allowed_vals)
+      }
+    }
+
+    out <- ds |>
+      dplyr::collect() |>
+      data.table::as.data.table()
+
+    if (!is.null(normalized_filter_base) && !is.null(original_cols)) {
+      filter_only_cols <- setdiff(names(normalized_filter_base), original_cols)
+      filter_only_cols <- intersect(filter_only_cols, names(out))
+      if (length(filter_only_cols) > 0L) out[, (filter_only_cols) := NULL]
+    }
+    out
   }
 
-  dt <- ds |>
-    dplyr::collect() |>
-    data.table::as.data.table()
-
-  if (!is.null(normalized_filter_base) && !is.null(original_cols)) {
-    filter_only_cols <- setdiff(names(normalized_filter_base), original_cols)
-    filter_only_cols <- intersect(filter_only_cols, names(dt))
-    if (length(filter_only_cols) > 0L) dt[, (filter_only_cols) := NULL]
-  }
+  # A column stored with a different Arrow type in one survey file (e.g. a
+  # legacy survey holding `gender` as dictionary<string> while the rest use
+  # int32 codes) surfaces as an opaque Arrow error at open/filter/collect time,
+  # which the API reports as the generic fallback message. Per-file schema
+  # reads cost a network round-trip each, so the diagnosis runs only on the
+  # failure path (a healthy request pays nothing); the original error is
+  # re-signalled whenever no schema conflict explains it.
+  dt <- tryCatch(
+    .read_arrow(),
+    error = function(e) {
+      .abort_on_schema_conflict(
+        parquet_files = parquet_files,
+        entries_dt    = entries_dt,
+        columns       = union(
+          setdiff(
+            if (is.null(cols)) character(0L) else cols,
+            c("welfare", "weight", "pip_id")
+          ),
+          filter_vars
+        ),
+        release       = release
+      )
+      stop(e)
+    }
+  )
 
   if (nrow(dt) == 0L) {
+    # A filter on a legacy string-typed column matches nothing, which would
+    # otherwise be reported as "no observations matched your filters".
+    if (length(filter_vars) > 0L) {
+      .abort_on_unfilterable_columns(
+        parquet_files = parquet_files,
+        entries_dt    = entries_dt,
+        filter_vars   = filter_vars,
+        release       = release
+      )
+    }
     piptm_abort(
       c(
         "Arrow query returned 0 rows for the requested surveys.",
