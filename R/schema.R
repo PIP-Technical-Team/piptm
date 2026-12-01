@@ -1,3 +1,12 @@
+#' Dimensions stored as `float64` rather than `int32`
+#'
+#' Single source of truth for the continuous optional dimensions, shared by
+#' [pip_arrow_schema()] and [piptm_audit_arrow_schema()].
+#'
+#' @keywords internal
+#' @noRd
+.PIPTM_CONTINUOUS_DIMS <- c("age", "hsize")
+
 #' Canonical Arrow schema definition for PIP survey Parquet files
 #'
 #' Returns the single source of truth for the schema contract between
@@ -71,7 +80,7 @@ pip_arrow_schema <- function() {
 
   # --- Build optional fields from allowlist ----------------------------------
   # Continuous vars declared as float64 — everything else defaults to int32.
-  continuous_vars <- c("age", "hsize")
+  continuous_vars <- .PIPTM_CONTINUOUS_DIMS
   special_names   <- c("welfare", "pov_status", "weight")
   required_names  <- names(fields)
 

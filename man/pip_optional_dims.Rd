@@ -29,6 +29,7 @@ Other schema:
 \code{\link{pip_allowed_cols}()},
 \code{\link{pip_arrow_schema}()},
 \code{\link{pip_required_cols}()},
-\code{\link{pip_welfare_schema}()}
+\code{\link{pip_welfare_schema}()},
+\code{\link{piptm_audit_arrow_schema}()}
 }
 \concept{schema}
