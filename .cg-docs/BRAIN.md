@@ -1,6 +1,6 @@
 # 🧠 Project Brain
 
-_Generated 2026-11-16 · 202 entities · 3 topics · 98 edges_
+_Generated 2026-12-14 · 204 entities · 3 topics · 98 edges_
 
 ## How to Use
 
@@ -13,7 +13,7 @@ _Generated 2026-11-16 · 202 entities · 3 topics · 98 edges_
 
 | # | Topic | Entities | File |
 |---|-------|----------|------|
-| 1 | [Table_Maker\(\) / /Table / Pip_Id](BRAIN-01.md#table-maker-table-pip-id) | 136 | BRAIN-01.md |
+| 1 | [Table_Maker\(\) / /Table / Pip_Id](BRAIN-01.md#table-maker-table-pip-id) | 139 | BRAIN-01.md |
 | 2 | [Service Layer / Table / Api](BRAIN-01.md#service-layer-table-api) | 31 | BRAIN-01.md |
 | 3 | [Description_Builder.R / Null / Test](BRAIN-01.md#description-builder-r-null-test) | 5 | BRAIN-01.md |
 
@@ -25,9 +25,9 @@ _Generated 2026-11-16 · 202 entities · 3 topics · 98 edges_
 | feature | 39 |
 | plan | 50 |
 | review | 47 |
-| solution | 34 |
+| solution | 36 |
 
-_30 entities not assigned to any topic_
+_29 entities not assigned to any topic_
 
 ## Relationship Summary
 

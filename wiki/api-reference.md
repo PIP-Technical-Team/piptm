@@ -76,6 +76,12 @@ uses Approach C (per-survey `layout` plus dense `cells[]`), while
 rows. Malformed payloads are rejected at the boundary with the standard HTTP
 400 JSON error envelope rather than being silently coerced.
 
+CSV downloads from `POST /table/download` include a UTF-8 byte-order mark
+(BOM, bytes `EF BB BF`) to help spreadsheet software identify the encoding
+and preserve Unicode labels. The RDS download branch is unchanged. UTF-8
+parsing was tested, but direct opening in the target Excel environment and
+compatibility with external CSV consumers were not verified.
+
 The `GET /cell-definition` API returns a natural-language explanation payload
 (`who_is_in_table`, `what_a_cell_is`, `what_is_shown`, `notes`, and `warnings`).
 Its `what_a_cell_is$items` field is guaranteed to serialize as a bounded JSON

@@ -83,6 +83,35 @@ if (!nzchar(.dl_path) || !file.exists(.dl_path)) {
   jsonlite::fromJSON(rawToChar(res$body), simplifyVector = TRUE)
 }
 
+test_that("CSV download marks UTF-8 and preserves real household size labels", {
+  skip_if_not_installed("plumber")
+  skip_if(is.null(.dl_router), "Router could not be created")
+  arrow_root <- Sys.getenv("PIPTM_ARROW_ROOT", unset = "")
+  skip_if(!nzchar(arrow_root) || !dir.exists(arrow_root), "Real survey data unavailable")
+
+  req <- .dl_req("")
+  req$REQUEST_METHOD <- "GET"
+  req$PATH_INFO <- "/table"
+  req$QUERY_STRING <- paste0(
+    "pip_id=AGO_2018_IDREA_CON_ALL&analysis_var=welfare",
+    "&measures=mean&column=hsize_group"
+  )
+  req$CONTENT_TYPE <- ""
+  req$HTTP_CONTENT_TYPE <- ""
+  table_res <- .dl_router$call(req)
+  expect_equal(table_res$status, 200L)
+  table_body <- table_res$body
+  if (is.raw(table_body)) table_body <- rawToChar(table_body)
+  table_data <- jsonlite::fromJSON(table_body, simplifyVector = FALSE)$data
+
+  res <- .dl_router$call(.dl_req(.dl_json("csv", data = table_data)))
+  expect_equal(res$status, 200L)
+  expect_identical(res$body[1:3], as.raw(c(0xef, 0xbb, 0xbf)))
+  csv <- data.table::fread(text = rawToChar(res$body), encoding = "UTF-8")
+  expect_identical(names(csv)[1L], "pip_id")
+  expect_true(all(c("2\u20133 persons", "4\u20136 persons") %in% csv$hsize_group))
+})
+
 test_that("/table/download returns a Shape A CSV attachment", {
   skip_if_not_installed("plumber")
   skip_if(is.null(.dl_router), "Router could not be created")
@@ -355,4 +384,3 @@ test_that("/table/download rejects malformed survey/layout/cell objects and mism
   expect_equal(payload3$status, "error")
   expect_true(length(payload3$errors) >= 1L)
 })
-

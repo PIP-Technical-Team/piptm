@@ -942,7 +942,7 @@ function(req, body = NULL, res) {
   tmp <- tempfile(fileext = paste0(".", fmt))
   on.exit(unlink(tmp), add = TRUE)
   if (identical(fmt, "csv")) {
-    data.table::fwrite(tbl, tmp)
+    data.table::fwrite(tbl, tmp, bom = TRUE)
     ctype <- "text/csv; charset=utf-8"
   } else {
     saveRDS(as.data.frame(tbl), tmp)

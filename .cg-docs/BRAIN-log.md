@@ -1,6 +1,6 @@
 # 🧠 Project Brain — Chronological Log
 
-_Generated 2026-11-16 · 163 artifacts (newest first) + 39 roadmap features_
+_Generated 2026-12-14 · 165 artifacts (newest first) + 39 roadmap features_
 
 ## undated
 
@@ -20,6 +20,16 @@ _Generated 2026-11-16 · 163 artifacts (newest first) + 39 roadmap features_
   > **Review depth**: thorough **Files reviewed**: `R/load_data.R`, `tests/testthat/test-load-data.R` **Findings**: 9 (P0…
 - **[README](.cg-docs/brainstorms/2026-10-19-table-response-mocks/README.md)** · `brainstorm` · _—_ · `—`
   > Two complete, valid JSON responses in the **proposed** `/table` format. Source of truth for the design: `../2026-10-1…
+
+## 2026-12-14
+
+- **[CSV Unicode labels misinterpreted when opened in Excel](.cg-docs/solutions/bugs/2026-12-14-csv-utf8-bom-excel.md)** · `solution` · _—_ · `2026-12-14`
+  > Household-size labels containing an en dash were reported to display as garbled characters when downloaded as CSV and…
+
+## 2026-12-01
+
+- **[Table generation fails with generic error when a legacy-schema survey \(STP_2000\) is combined with other surveys](.cg-docs/solutions/bugs/2026-12-01-legacy-schema-survey-breaks-multi-survey-table.md)** · `solution` · _—_ · `2026-12-01`
+  > `GET /table` returned HTTP 422 with the generic message `"Something went wrong processing this request."` when the su…
 
 ## 2026-11-16
 

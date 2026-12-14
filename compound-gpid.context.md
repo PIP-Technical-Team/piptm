@@ -275,3 +275,12 @@ silently bypassed at the direct-call boundary.
 
 Reference:
 `.cg-docs/solutions/data-quality/2026-11-16-layout-slot-dependency-validation.md`.
+
+### CSV encoding for spreadsheet downloads (established 2026-12-14)
+
+`POST /table/download` writes CSV with a UTF-8 BOM so spreadsheet applications
+can detect the encoding after the HTTP response has been saved. Preserve Unicode
+labels and test the BOM, first column name, and non-ASCII label round-trip.
+The real-data regression requires `PIPTM_ARROW_ROOT`; Excel and external CSV
+consumer compatibility require separate verification. See
+`.cg-docs/solutions/bugs/2026-12-14-csv-utf8-bom-excel.md`.

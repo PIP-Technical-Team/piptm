@@ -1,10 +1,10 @@
 # 🧠 Project Brain — Part 1
 
-_Generated 2026-11-16_
+_Generated 2026-12-14_
 
 ## Table_Maker\(\) / /Table / Pip_Id
 
-_Keywords: `table_maker()` · `/table` · `pip_id`_ · 136 entities
+_Keywords: `table_maker()` · `/table` · `pip_id`_ · 139 entities
 
 - **[Data Pipeline Architecture — Ingestion, Manifest, and Computation Design](.cg-docs/brainstorms/2026-03-16-data-pipeline-architecture.md)** · `brainstorm` · _decided_ · `2026-03-16`
   > The {piptm} package is the computation engine for the PIP Table Maker. Before implementing any code, we needed to cla…
@@ -256,6 +256,12 @@ _Keywords: `table_maker()` · `/table` · `pip_id`_ · 136 entities
   > While implementing cell-level `NR` masking and API value formatting for `table_maker()`/`format_table_output()` (plan…
 - **[POST /table/download Approach C flattening and boundary validation](.cg-docs/solutions/bugs/2026-10-26-table-download-approach-c-hardening.md)** · `solution` · _—_ · `2026-10-26`
   > The `/table` endpoint changed from flat rows to Approach C payloads: each survey contains header metadata, a four-slo…
+- **[Metadata direct-caller validation parity via shared table-params guardrails](.cg-docs/solutions/bugs/2026-11-13-metadata-direct-caller-validation-parity.md)** · `solution` · _—_ · `2026-11-13`
+  > Metadata generation and compute generation accepted the same conceptual inputs (`pip_id`, slots, measures, `filter_ba…
+- **[Table generation fails with generic error when a legacy-schema survey \(STP_2000\) is combined with other surveys](.cg-docs/solutions/bugs/2026-12-01-legacy-schema-survey-breaks-multi-survey-table.md)** · `solution` · _—_ · `2026-12-01`
+  > `GET /table` returned HTTP 422 with the generic message `"Something went wrong processing this request."` when the su…
+- **[CSV Unicode labels misinterpreted when opened in Excel](.cg-docs/solutions/bugs/2026-12-14-csv-utf8-bom-excel.md)** · `solution` · _—_ · `2026-12-14`
+  > Household-size labels containing an en dash were reported to display as garbled characters when downloaded as CSV and…
 - **[Arrow open_dataset on multiple Parquet files silently breaks within-survey welfare sort](.cg-docs/solutions/data-quality/2026-05-21-arrow-multifile-partition-sort-violation.md)** · `solution` · _—_ · `2026-05-21`
   > The `{piptm}` pipeline relies on a **pre-sort contract**: welfare values in each survey's microdata are sorted ascend…
 - **[collapse::fsum/fcumsum silently drops NA rows, biasing weighted statistics](.cg-docs/solutions/data-quality/2026-05-21-collapse-silent-na-drop-in-statistics.md)** · `solution` · _—_ · `2026-05-21`

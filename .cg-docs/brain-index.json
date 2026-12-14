@@ -4435,14 +4435,81 @@
       "top_keywords": [
         "metadata",
         "validation",
+        "column",
+        "row",
         "build_description_model()",
         "filter_base = list()",
         "shared",
         "direct-caller",
         "filter",
+        "pip_id"
+      ]
+    },
+    {
+      "date": "2026-12-01",
+      "entity_type": "solution",
+      "path": ".cg-docs/solutions/bugs/2026-12-01-legacy-schema-survey-breaks-multi-survey-table.md",
+      "slug": "2026-12-01-legacy-schema-survey-breaks-multi-survey-table",
+      "status": "",
+      "summary": "`GET /table` returned HTTP 422 with the generic message `\"Something went wrong processing this request.\"` when the survey from Sao Tome and Principe was selected together with other surveys. The report attributed it to the country name's special characters.",
+      "tags": [
+        "api",
+        "table",
+        "load_surveys",
+        "arrow",
+        "parquet",
+        "schema",
+        "dictionary-encoding",
+        "int32",
+        "legacy-data",
+        "generic-error",
+        "error-handling",
+        "STP",
+        "filter_base"
+      ],
+      "title": "Table generation fails with generic error when a legacy-schema survey (STP_2000) is combined with other surveys",
+      "top_keywords": [
+        "int32",
+        "area",
+        "gender",
+        "filter_base",
+        "stp_2000",
         "pip_id",
-        "poverty_line",
-        "pov_status"
+        "age",
+        "hsize",
+        "float64",
+        "stp_2000_iof_con_all"
+      ]
+    },
+    {
+      "date": "2026-12-14",
+      "entity_type": "solution",
+      "path": ".cg-docs/solutions/bugs/2026-12-14-csv-utf8-bom-excel.md",
+      "slug": "2026-12-14-csv-utf8-bom-excel",
+      "status": "",
+      "summary": "Household-size labels containing an en dash were reported to display as garbled characters when downloaded as CSV and opened in Excel. A real Angola 2018 table, `AGO_2018_IDREA_CON_ALL`, reproduced the reported text when its UTF-8 CSV bytes were interpreted as Windows-1252. The locally resolved release was `20260401_TEST`.",
+      "tags": [
+        "csv",
+        "excel",
+        "utf8",
+        "bom",
+        "encoding",
+        "unicode",
+        "download",
+        "plumber"
+      ],
+      "title": "CSV Unicode labels misinterpreted when opened in Excel",
+      "top_keywords": [
+        "csv",
+        "excel",
+        "unicode",
+        "test",
+        "labels",
+        "opened",
+        "misinterpreted",
+        "fix",
+        "ago_2018_idrea_con_all",
+        "piptm_arrow_root"
       ]
     },
     {
@@ -4596,11 +4663,11 @@
         "supercolumn",
         "superrow",
         "inst/plumber/helpers.r",
+        ".validate_and_normalize_table_params()",
         "r/table_params.r",
         "validation",
-        "dependency",
         "parent-child",
-        "strict"
+        "dependency"
       ]
     },
     {
@@ -5819,13 +5886,13 @@
       ]
     }
   ],
-  "entity_count": 202,
-  "generated": "2026-11-16",
+  "entity_count": 204,
+  "generated": "2026-12-14",
   "schema_version": "0.2.0",
   "topic_count": 3,
   "topics": [
     {
-      "entity_count": 136,
+      "entity_count": 139,
       "entity_paths": [
         ".cg-docs/brainstorms/2026-03-16-data-pipeline-architecture.md",
         ".cg-docs/brainstorms/2026-03-17-fgt-computation-design.md",
@@ -5952,6 +6019,9 @@
         ".cg-docs/solutions/bugs/2026-10-16-table-download-serializer-and-swagger-body.md",
         ".cg-docs/solutions/bugs/2026-10-22-table-download-format-contract-leakage.md",
         ".cg-docs/solutions/bugs/2026-10-26-table-download-approach-c-hardening.md",
+        ".cg-docs/solutions/bugs/2026-11-13-metadata-direct-caller-validation-parity.md",
+        ".cg-docs/solutions/bugs/2026-12-01-legacy-schema-survey-breaks-multi-survey-table.md",
+        ".cg-docs/solutions/bugs/2026-12-14-csv-utf8-bom-excel.md",
         ".cg-docs/solutions/data-quality/2026-05-21-arrow-multifile-partition-sort-violation.md",
         ".cg-docs/solutions/data-quality/2026-05-21-collapse-silent-na-drop-in-statistics.md",
         ".cg-docs/solutions/data-quality/2026-11-16-layout-slot-dependency-validation.md",
