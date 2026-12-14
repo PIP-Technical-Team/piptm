@@ -24,3 +24,6 @@
 ^check_out.*\.txt$
 ^\.kilo_tmp_.*\.R$
 ^example_description_output.*\.html$
+^example-current-table\.csv$
+^example-current-table-with-NR\.csv$
+^example-analysis-table\.csv$

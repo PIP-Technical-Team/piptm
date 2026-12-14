@@ -26,9 +26,22 @@
 #'     `poverty_line` (numeric; `NA_real_` when `NULL`).
 #'   \item Active dimension columns in visual-hierarchy order
 #'     (`superRows` \eqn{\rightarrow} `rows` \eqn{\rightarrow} `superColumns`
-#'     \eqn{\rightarrow} `columns`), each named after `layout[[slot]]$varname`
-#'     (e.g. `educat4`, `area`, `gender`) and populated with the cell's
-#'     category `label` (character). Unused slots (`NULL` in `layout`) are
+#'     \eqn{\rightarrow} `columns`): for each active slot named
+#'     `layout[[slot]]$varname` (e.g. `educat4`, `area`, `gender`), two
+#'     adjacent columns are emitted — `<varname>_code` (the cell's category
+#'     `code`, inferred per survey/slot as integer for whole numeric codes
+#'     within the supported integer range, otherwise double for numeric codes,
+#'     otherwise character; all-missing slots default to integer).
+#'     Across surveys, double promotes integer and character promotes numeric
+#'     types, using round-trip-safe text for numeric codes. Character codes
+#'     are preserved verbatim, including leading zeros and literal `"NA"` or
+#'     `"null"`. Absent codes and actual missing values become missing codes
+#'     independently of their labels. Flat singleton wrappers and empty
+#'     containers from the producer are accepted; nested fields are rejected.
+#'     The second
+#'     column is
+#'     `<varname>_label` (the cell's category `label` as character;
+#'     `NA_character_` when `NULL`). Unused slots (`NULL` in `layout`) are
 #'     omitted; a national table (all slots `NULL`) emits zero dimension
 #'     columns.
 #'   \item One character column per measure in the survey's `measures` order,
@@ -131,6 +144,36 @@ flatten_table_response <- function(data) {
     survey_tables[[s_idx]] <- spec$table
   }
 
+  if (length(survey_tables) > 1L && length(ref_dim_cols) > 0L) {
+    code_cols <- paste0(ref_dim_cols, "_code")
+    for (cc in code_cols) {
+      col_types <- vapply(
+        survey_tables,
+        function(dt) typeof(dt[[cc]]),
+        character(1L)
+      )
+      if (length(unique(col_types)) > 1L) {
+        if ("character" %in% col_types) {
+          for (s_i in seq_along(survey_tables)) {
+            data.table::set(
+              survey_tables[[s_i]],
+              j = cc,
+              value = .download_code_text(survey_tables[[s_i]][[cc]])
+            )
+          }
+        } else if ("double" %in% col_types) {
+          for (s_i in seq_along(survey_tables)) {
+            data.table::set(
+              survey_tables[[s_i]],
+              j = cc,
+              value = as.numeric(survey_tables[[s_i]][[cc]])
+            )
+          }
+        }
+      }
+    }
+  }
+
   data.table::rbindlist(survey_tables, use.names = FALSE, fill = FALSE)
 }
 
@@ -213,9 +256,13 @@ flatten_table_response <- function(data) {
 
   n_cells <- length(cells)
 
-  # Validate cells while extracting all dimension labels and measure values.
+  # Validate cells while extracting all dimension codes/labels and measure values.
   # This keeps the payload traversal to one pass instead of validating once
   # and then rescanning it for every output column.
+  dim_codes_raw <- vector("list", length(active_cell_slots))
+  for (i in seq_along(active_cell_slots)) {
+    dim_codes_raw[[i]] <- vector("list", n_cells)
+  }
   dim_values <- matrix(
     NA_character_,
     nrow = n_cells,
@@ -239,14 +286,58 @@ flatten_table_response <- function(data) {
     for (i in seq_along(active_cell_slots)) {
       c_slot <- active_cell_slots[[i]]
       slot_val <- cell[[c_slot]]
-      if (!is.null(slot_val) && !is.list(slot_val)) {
+      if (!is.null(slot_val) && (!is.list(slot_val) || is.data.frame(slot_val))) {
         cli::cli_abort(
           "Cell active slot {.val {c_slot}} must be a `{{code, label}}` object or `null`."
         )
       }
-      if (!is.null(slot_val) && !is.null(slot_val$label) &&
-          length(slot_val$label) > 0L && !is.na(slot_val$label[[1L]])) {
-        dim_values[[c_idx, i]] <- as.character(slot_val$label[[1L]])
+      if (!is.null(slot_val)) {
+        if (anyDuplicated(names(slot_val)) ||
+            length(setdiff(names(slot_val), c("code", "label"))) > 0L) {
+          cli::cli_abort("Cell category fields must use exact `code` and `label` names.")
+        }
+        raw_code <- slot_val[["code", exact = TRUE]]
+        if (is.list(raw_code) && !length(raw_code)) {
+          raw_code <- NULL
+        }
+        if (is.list(raw_code) && is.null(names(raw_code)) &&
+            length(raw_code) == 1L && !is.list(raw_code[[1L]])) {
+          raw_code <- raw_code[[1L]]
+        }
+        if (is.list(raw_code) || length(raw_code) > 1L ||
+            (!is.null(raw_code) && length(raw_code) > 0L &&
+             !(is.character(raw_code) || is.numeric(raw_code) ||
+               (is.logical(raw_code) && is.na(raw_code))))) {
+          cli::cli_abort(
+            "Cell active slot {.val {c_slot}} `code` must be a scalar or `null` (received {typeof(raw_code)}, length {length(raw_code)})."
+          )
+        }
+        if (is.numeric(raw_code) && any(!is.na(raw_code) & !is.finite(raw_code))) {
+          cli::cli_abort("Cell category `code` must be finite when numeric.")
+        }
+        if (length(raw_code) == 1L && !is.na(raw_code[[1L]])) {
+          dim_codes_raw[[i]][[c_idx]] <- raw_code[[1L]]
+        }
+
+        raw_label <- slot_val[["label", exact = TRUE]]
+        if (is.list(raw_label) && !length(raw_label)) {
+          raw_label <- NULL
+        }
+        if (is.list(raw_label) && is.null(names(raw_label)) &&
+            length(raw_label) == 1L && !is.list(raw_label[[1L]])) {
+          raw_label <- raw_label[[1L]]
+        }
+        if (is.list(raw_label) || length(raw_label) > 1L ||
+            (!is.null(raw_label) && length(raw_label) > 0L &&
+             !(is.character(raw_label) ||
+               (is.logical(raw_label) && is.na(raw_label))))) {
+          cli::cli_abort(
+            "Cell active slot {.val {c_slot}} `label` must be a scalar string or `null`."
+          )
+        }
+        if (length(raw_label) == 1L && !is.na(raw_label[[1L]])) {
+          dim_values[[c_idx, i]] <- as.character(raw_label[[1L]])
+        }
       }
     }
 
@@ -256,6 +347,33 @@ flatten_table_response <- function(data) {
         measure_values[[c_idx, m_idx]] <- as.character(m_val[[1L]])
       }
     }
+  }
+
+  .coerce_slot_codes <- function(raw_list) {
+    n <- length(raw_list)
+    present <- which(!vapply(raw_list, is.null, logical(1L)))
+    if (length(present) == 0L) {
+      return(rep(NA_integer_, n))
+    }
+    values <- raw_list[present]
+    is_text <- vapply(values, is.character, logical(1L))
+    if (any(is_text)) {
+      out <- rep(NA_character_, n)
+      out[present[is_text]] <- unlist(values[is_text], use.names = FALSE)
+      out[present[!is_text]] <- .download_code_text(
+        unlist(values[!is_text], use.names = FALSE)
+      )
+    } else {
+      numbers <- unlist(values, use.names = FALSE)
+      if (all(numbers == floor(numbers) & abs(numbers) <= .Machine$integer.max)) {
+        out <- rep(NA_integer_, n)
+        out[present] <- as.integer(numbers)
+      } else {
+        out <- rep(NA_real_, n)
+        out[present] <- numbers
+      }
+    }
+    return(out)
   }
 
   # Validate scalar survey header fields before indexing [[1L]]. JSON
@@ -305,17 +423,28 @@ flatten_table_response <- function(data) {
     "pip_id", "country_code", "surveyid_year",
     "welfare_type", "analysis_var", "poverty_line"
   )
-  if (anyDuplicated(active_varnames) > 0L) {
+  dim_col_names <- if (length(active_varnames) > 0L) {
+    unname(as.vector(rbind(
+      paste0(active_varnames, "_code"),
+      paste0(active_varnames, "_label")
+    )))
+  } else {
+    character(0L)
+  }
+  if (anyDuplicated(active_varnames) > 0L || anyDuplicated(dim_col_names) > 0L) {
     cli::cli_abort("Active layout slot `varname` values must be unique.")
   }
   if (anyDuplicated(measures_vec) > 0L) {
     cli::cli_abort("Survey `measures` names must be unique.")
   }
   if (length(intersect(active_varnames, header_cols)) > 0L ||
+      length(intersect(dim_col_names, header_cols)) > 0L ||
       length(intersect(measures_vec, header_cols)) > 0L ||
-      length(intersect(active_varnames, measures_vec)) > 0L) {
+      length(intersect(active_varnames, measures_vec)) > 0L ||
+      length(intersect(active_varnames, dim_col_names)) > 0L ||
+      length(intersect(dim_col_names, measures_vec)) > 0L) {
     cli::cli_abort(
-      "Active layout slot `varname` values and `measures` names must not collide with each other or with the reserved header columns: {.val {header_cols}}."
+      "Active layout slot `varname` values (and their `_code`/`_label` columns) and `measures` names must not collide with each other or with the reserved header columns: {.val {header_cols}}."
     )
   }
 
@@ -330,7 +459,8 @@ flatten_table_response <- function(data) {
 
   for (i in seq_along(active_cell_slots)) {
     v_name <- active_varnames[[i]]
-    cols_list[[v_name]] <- dim_values[, i]
+    cols_list[[paste0(v_name, "_code")]]  <- .coerce_slot_codes(dim_codes_raw[[i]])
+    cols_list[[paste0(v_name, "_label")]] <- dim_values[, i]
   }
 
   for (m_idx in seq_along(measures_vec)) {
@@ -343,4 +473,12 @@ flatten_table_response <- function(data) {
     active_varnames   = active_varnames,
     measures_vec      = measures_vec
   )
+}
+
+# Preserve numeric identity when a category column must become text.
+.download_code_text <- function(x) {
+  if (is.character(x)) return(x)
+  out <- sprintf("%.17g", x)
+  out[is.na(x)] <- NA_character_
+  return(out)
 }

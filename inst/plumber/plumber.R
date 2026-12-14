@@ -942,6 +942,13 @@ function(req, body = NULL, res) {
   tmp <- tempfile(fileext = paste0(".", fmt))
   on.exit(unlink(tmp), add = TRUE)
   if (identical(fmt, "csv")) {
+    # fwrite's default double formatting can merge distinct category codes.
+    code_cols <- names(tbl)[endsWith(names(tbl), "_code") &
+                             vapply(tbl, is.double, logical(1L))]
+    for (column in code_cols) {
+      data.table::set(tbl, j = column,
+                      value = piptm:::.download_code_text(tbl[[column]]))
+    }
     data.table::fwrite(tbl, tmp, bom = TRUE)
     ctype <- "text/csv; charset=utf-8"
   } else {

@@ -460,7 +460,9 @@ test_that("flatten_table_response flattens 3-covariate fixture into Shape A data
     c(
       "pip_id", "country_code", "surveyid_year", "welfare_type",
       "analysis_var", "poverty_line",
-      "educat4", "area", "gender",
+      "educat4_code", "educat4_label",
+      "area_code", "area_label",
+      "gender_code", "gender_label",
       "mean"
     ),
     ignore.order = FALSE
@@ -473,17 +475,29 @@ test_that("flatten_table_response flattens 3-covariate fixture into Shape A data
   expect_type(dt$analysis_var, "character")
   expect_type(dt$poverty_line, "double")
   expect_true(all(is.na(dt$poverty_line)))
+  expect_type(dt$educat4_code, "integer")
+  expect_type(dt$educat4_label, "character")
+  expect_type(dt$area_code, "integer")
+  expect_type(dt$area_label, "character")
+  expect_type(dt$gender_code, "integer")
+  expect_type(dt$gender_label, "character")
 
-  # First cell: None / Rural / Female -> "4.50"
-  expect_equal(dt$educat4[1L], "None")
-  expect_equal(dt$area[1L], "Rural")
-  expect_equal(dt$gender[1L], "Female")
+  # First cell: None (1) / Rural (0) / Female (0) -> "4.50"
+  expect_equal(dt$educat4_code[1L], 1L)
+  expect_equal(dt$educat4_label[1L], "None")
+  expect_equal(dt$area_code[1L], 0L)
+  expect_equal(dt$area_label[1L], "Rural")
+  expect_equal(dt$gender_code[1L], 0L)
+  expect_equal(dt$gender_label[1L], "Female")
   expect_equal(dt$mean[1L], "4.50")
 
-  # Last cell: Unknown / Urban / Male -> "10.87"
-  expect_equal(dt$educat4[20L], "Unknown")
-  expect_equal(dt$area[20L], "Urban")
-  expect_equal(dt$gender[20L], "Male")
+  # Last cell: Unknown (NA) / Urban (1) / Male (1) -> "10.87"
+  expect_true(is.na(dt$educat4_code[20L]))
+  expect_equal(dt$educat4_label[20L], "Unknown")
+  expect_equal(dt$area_code[20L], 1L)
+  expect_equal(dt$area_label[20L], "Urban")
+  expect_equal(dt$gender_code[20L], 1L)
+  expect_equal(dt$gender_label[20L], "Male")
   expect_equal(dt$mean[20L], "10.87")
 })
 
@@ -545,12 +559,68 @@ test_that("flatten_table_response stacks multi-survey Approach C payloads in sur
   expect_equal(nrow(out), 3L)
   expect_named(
     out,
-    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line", "gender", "mean"),
+    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line", "gender_code", "gender_label", "mean"),
     ignore.order = FALSE
   )
   expect_equal(out$pip_id, c("COL_2010_ECH_INC_ALL", "PER_2012_ENAHO_INC_ALL", "PER_2012_ENAHO_INC_ALL"))
-  expect_equal(out$gender, c("Male", "Male", "Female"))
+  expect_equal(out$gender_code, c("male", "male", "female"))
+  expect_equal(out$gender_label, c("Male", "Male", "Female"))
   expect_equal(out$mean, c("10.00", "20.00", "25.00"))
+})
+
+test_that("flatten_table_response promotes code storage across surveys", {
+  # Boundary-only payload variations, not examples of actual survey results.
+  fx <- jsonlite::fromJSON(
+    testthat::test_path("fixtures", "table-response-approach-c",
+                        "three_covariates_post_format.json"),
+    simplifyVector = FALSE
+  )
+  base <- fx$data[[1L]]
+  base$layout[c("superRows", "rows", "superColumns")] <- list(NULL)
+  base$cells <- base$cells[1L]
+  base$cells[[1L]][c("superRow", "row", "superColumn")] <- list(NULL)
+  base$cells[[1L]]$measures$mean <- "NR"
+  cases <- list(
+    list(a = 1L, b = "Q1", expected = c("1", "Q1")),
+    list(a = 1L, b = 1.5, expected = c(1, 1.5)),
+    list(a = NULL, b = "Q1", expected = c(NA_character_, "Q1")),
+    list(a = NULL, b = 1.5, expected = c(NA_real_, 1.5)),
+    list(a = NULL, b = 1L, expected = c(NA_integer_, 1L)),
+    list(a = "2", b = 3L, expected = c("2", "3"))
+  )
+  for (case in cases) {
+    a <- b <- base
+    a$cells[[1L]]$column["code"] <- list(case$a)
+    b$cells[[1L]]$column["code"] <- list(case$b)
+    a$pip_id <- "boundary-test-A"
+    b$pip_id <- "boundary-test-B"
+    for (reverse in c(FALSE, TRUE)) {
+      payload <- if (reverse) list(b, a) else list(a, b)
+      expected <- if (reverse) rev(case$expected) else case$expected
+      out <- piptm::flatten_table_response(payload)
+      expect_identical(out$gender_code, expected)
+      expect_identical(out$mean, c("NR", "NR"))
+      expect_identical(out$pip_id, vapply(payload, `[[`, "", "pip_id"))
+      expect_identical(out$gender_label, rep(base$cells[[1L]]$column$label, 2))
+    }
+  }
+})
+
+test_that("flatten_table_response rejects duplicate active names and measures", {
+  fx <- jsonlite::fromJSON(
+    testthat::test_path("fixtures", "table-response-approach-c",
+                        "three_covariates_post_format.json"),
+    simplifyVector = FALSE
+  )
+  duplicate_slots <- fx$data
+  duplicate_slots[[1L]]$layout$rows$varname <-
+    duplicate_slots[[1L]]$layout$columns$varname
+  expect_error(piptm::flatten_table_response(duplicate_slots),
+               "varname.*unique", class = "rlang_error")
+  duplicate_measures <- fx$data
+  duplicate_measures[[1L]]$measures <- list("mean", "mean")
+  expect_error(piptm::flatten_table_response(duplicate_measures),
+               "measures.*unique", class = "rlang_error")
 })
 
 test_that("flatten_table_response rejects empty, legacy flat-row, and mismatched-schema payloads", {
@@ -608,6 +678,29 @@ test_that("flatten_table_response rejects colliding or duplicate column names", 
     "welfare", NULL, "gender", rel
   )
   expect_error(piptm::flatten_table_response(s_collide_measure), class = "rlang_error")
+
+  # A measure name colliding with generated <varname>_code or <varname>_label
+  dt_collide_code <- data.table::data.table(
+    pip_id = "COL_2010_ECH_INC_ALL", country_code = "COL", surveyid_year = 2010L,
+    welfare_type = "INC", gender = "male", poverty_line = NA_real_, measure = "gender_code", value = "10.00"
+  )
+  s_collide_code <- piptm::serialize_table_response(
+    dt_collide_code,
+    list(column = "gender", row = NULL, superColumn = NULL, superRow = NULL),
+    "welfare", NULL, "gender_code", rel
+  )
+  expect_error(piptm::flatten_table_response(s_collide_code), class = "rlang_error")
+
+  dt_collide_label <- data.table::data.table(
+    pip_id = "COL_2010_ECH_INC_ALL", country_code = "COL", surveyid_year = 2010L,
+    welfare_type = "INC", gender = "male", poverty_line = NA_real_, measure = "gender_label", value = "10.00"
+  )
+  s_collide_label <- piptm::serialize_table_response(
+    dt_collide_label,
+    list(column = "gender", row = NULL, superColumn = NULL, superRow = NULL),
+    "welfare", NULL, "gender_label", rel
+  )
+  expect_error(piptm::flatten_table_response(s_collide_label), class = "rlang_error")
 })
 
 test_that("flatten_table_response rejects malformed scalar survey header fields", {
@@ -666,8 +759,8 @@ test_that("build_table_layout, serialize_table_response, and flatten_table_respo
 
   flat_row <- piptm::flatten_table_response(ser_row)
   expect_s3_class(flat_row, "data.table")
-  expect_true("area" %in% names(flat_row))
-  expect_false("gender" %in% names(flat_row))
+  expect_true(all(c("area_code", "area_label") %in% names(flat_row)))
+  expect_false(any(c("area", "gender", "gender_code", "gender_label") %in% names(flat_row)))
   expect_equal(nrow(flat_row), 2L)
 
   # 2. Row + SuperRow layout (column and superColumn are NULL)
@@ -703,7 +796,12 @@ test_that("build_table_layout, serialize_table_response, and flatten_table_respo
 
   flat_rsr <- piptm::flatten_table_response(ser_rsr)
   expect_s3_class(flat_rsr, "data.table")
-  expect_true(all(c("wquintile", "area") %in% names(flat_rsr)))
+  expect_named(
+    flat_rsr,
+    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line",
+      "wquintile_code", "wquintile_label", "area_code", "area_label", "mean"),
+    ignore.order = FALSE
+  )
   expect_equal(nrow(flat_rsr), 2L)
 
   # 3. Column + SuperColumn layout (row and superRow are NULL)
@@ -736,8 +834,52 @@ test_that("build_table_layout, serialize_table_response, and flatten_table_respo
 
   flat_csc <- piptm::flatten_table_response(ser_csc)
   expect_s3_class(flat_csc, "data.table")
-  expect_true(all(c("area", "gender") %in% names(flat_csc)))
+  expect_named(
+    flat_csc,
+    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line",
+      "area_code", "area_label", "gender_code", "gender_label", "mean"),
+    ignore.order = FALSE
+  )
   expect_equal(nrow(flat_csc), 2L)
+
+  # 4. All 4 slots active + unmatched code and missing label handling
+  slots_4 <- list(column = "gender", row = "area", superColumn = "pov_status", superRow = "wquintile")
+  dt_4 <- data.table::data.table(
+    pip_id = c("COL_2010_ECH_INC_ALL", "COL_2010_ECH_INC_ALL"),
+    country_code = c("COL", "COL"),
+    surveyid_year = c(2010L, 2010L),
+    welfare_type = c("INC", "INC"),
+    wquintile = c(1L, 99L),
+    area = c("urban", NA_character_),
+    pov_status = c(0L, 1L),
+    gender = c("male", "female"),
+    poverty_line = c(2.15, 2.15),
+    measure = c("mean", "mean"),
+    value = c("12.50", "NR")
+  )
+  ser_4 <- piptm::serialize_table_response(
+    dt_4, slots_4, "welfare", 2.15, "mean", rel
+  )
+  # Simulate a cell with an explicit code but NULL label to verify no substitution
+  ser_4[[1L]]$cells[[2L]]$superColumn$label <- NULL
+  flat_4 <- piptm::flatten_table_response(ser_4)
+  expect_named(
+    flat_4,
+    c(
+      "pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line",
+      "wquintile_code", "wquintile_label",
+      "area_code", "area_label",
+      "pov_status_code", "pov_status_label",
+      "gender_code", "gender_label",
+      "mean"
+    ),
+    ignore.order = FALSE
+  )
+  expect_equal(flat_4$wquintile_code, c(1L, 99L))
+  expect_equal(flat_4$wquintile_label, c("Q1", "99"))
+  expect_equal(flat_4$area_code, c("urban", NA_character_))
+  expect_equal(flat_4$area_label, c("Urban", "Unknown"))
+  expect_equal(flat_4$pov_status_code, c(0L, 1L))
+  expect_true(is.na(flat_4$pov_status_label[2L]))
+  expect_equal(flat_4$mean, c("12.50", "NR"))
 })
-
-

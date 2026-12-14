@@ -16,17 +16,21 @@
   }
 
   if (!requireNamespace("yaml", quietly = TRUE)) {
-    cli::cli_abort(
+    piptm_abort(
       c(
         "Package {.pkg yaml} is required to load cell explanation prose.",
         "i" = "Install it with {.code install.packages('yaml')}."
-      )
+      ),
+      user_message = "Cell explanations are temporarily unavailable. Please try again later."
     )
   }
 
   prose_path <- system.file("extdata", "tm_cell_prose.yaml", package = "piptm")
   if (!nzchar(prose_path) || !file.exists(prose_path)) {
-    cli::cli_abort("Could not find {.file inst/extdata/tm_cell_prose.yaml}.")
+    piptm_abort(
+      "Could not find {.file inst/extdata/tm_cell_prose.yaml}.",
+      user_message = "Cell explanations are temporarily unavailable. Please try again later."
+    )
   }
 
   parsed <- yaml::read_yaml(prose_path)
@@ -1039,20 +1043,29 @@ build_cell_explanation <- function(analysis_var,
                                    release = NULL) {
   if (is.null(analysis_var) || !is.character(analysis_var) ||
       length(analysis_var) != 1L || is.na(analysis_var) || !nzchar(trimws(analysis_var))) {
-    cli::cli_abort("{.arg analysis_var} must be a single non-empty character value.")
+    piptm_abort(
+      "{.arg analysis_var} must be a single non-empty character value.",
+      user_message = "Please select one valid analysis variable."
+    )
   }
   analysis_var <- trimws(analysis_var)
 
   if (is.null(measures) || !is.character(measures) || length(measures) == 0L ||
       anyNA(measures) || any(!nzchar(trimws(measures)))) {
-    cli::cli_abort("{.arg measures} must be a non-empty character vector with no missing or empty values.")
+    piptm_abort(
+      "{.arg measures} must be a non-empty character vector with no missing or empty values.",
+      user_message = "Please select at least one valid statistic."
+    )
   }
   measures <- trimws(as.character(measures))
 
   if (!is.null(poverty_line)) {
     pl_num <- suppressWarnings(as.numeric(poverty_line))
     if (length(pl_num) == 0L || anyNA(pl_num) || any(!is.finite(pl_num)) || any(pl_num <= 0)) {
-      cli::cli_abort("{.arg poverty_line} must be positive and finite numeric value(s).")
+      piptm_abort(
+        "{.arg poverty_line} must be positive and finite numeric value(s).",
+        user_message = .PIPTM_POVERTY_LINE_USER_ERROR
+      )
     }
     poverty_line <- pl_num
   }
@@ -1061,7 +1074,10 @@ build_cell_explanation <- function(analysis_var,
     ppp_num <- suppressWarnings(as.numeric(ppp))
     if (length(ppp_num) != 1L || is.na(ppp_num) || !is.finite(ppp_num) ||
         ppp_num <= 0 || ppp_num != floor(ppp_num)) {
-      cli::cli_abort("{.arg ppp} must be a single positive integer year.")
+      piptm_abort(
+        "{.arg ppp} must be a single positive integer year.",
+        user_message = "Please select a valid positive whole-number PPP reference year."
+      )
     }
     ppp <- as.integer(ppp_num)
   }

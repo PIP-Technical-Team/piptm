@@ -87,14 +87,40 @@ test_that("CSV download marks UTF-8 and preserves real household size labels", {
   skip_if_not_installed("plumber")
   skip_if(is.null(.dl_router), "Router could not be created")
   arrow_root <- Sys.getenv("PIPTM_ARROW_ROOT", unset = "")
-  skip_if(!nzchar(arrow_root) || !dir.exists(arrow_root), "Real survey data unavailable")
+  manifest_dir <- Sys.getenv("PIPTM_MANIFEST_DIR", unset = "")
+  skip_if(
+    !nzchar(arrow_root) || !dir.exists(arrow_root) ||
+      !nzchar(manifest_dir) || !dir.exists(manifest_dir),
+    "Real survey data unavailable"
+  )
+
+  env <- getNamespace("piptm")$.piptm_env
+  state_fields <- c("manifest_dir", "manifests", "current_release", "arrow_root",
+                    "registries")
+  previous_state <- mget(state_fields, envir = env, inherits = FALSE)
+  withr::defer(list2env(previous_state, envir = env))
+  suppressMessages({
+    piptm::set_manifest_dir(manifest_dir)
+    piptm::set_arrow_root(arrow_root)
+  })
+  release <- "20260401_TEST"
+  registry_dir <- Sys.getenv("PIPTM_REGISTRY_DIR", unset = "")
+  if (nzchar(registry_dir) && dir.exists(registry_dir)) {
+    suppressMessages(piptm:::piptm_load_registry(registry_dir))
+  }
+  skip_if(!release %in% names(env$manifests) ||
+            !release %in% names(env$registries),
+          "Pinned real release and matching registry unavailable")
+  manifest <- piptm::piptm_manifest(release = release)
+  skip_if(!"AGO_2018_IDREA_CON_ALL" %in% manifest$pip_id,
+          "Pinned Angola survey unavailable")
 
   req <- .dl_req("")
   req$REQUEST_METHOD <- "GET"
   req$PATH_INFO <- "/table"
   req$QUERY_STRING <- paste0(
     "pip_id=AGO_2018_IDREA_CON_ALL&analysis_var=welfare",
-    "&measures=mean&column=hsize_group"
+    "&measures=mean&column=hsize_group&release=", release
   )
   req$CONTENT_TYPE <- ""
   req$HTTP_CONTENT_TYPE <- ""
@@ -109,7 +135,115 @@ test_that("CSV download marks UTF-8 and preserves real household size labels", {
   expect_identical(res$body[1:3], as.raw(c(0xef, 0xbb, 0xbf)))
   csv <- data.table::fread(text = rawToChar(res$body), encoding = "UTF-8")
   expect_identical(names(csv)[1L], "pip_id")
-  expect_true(all(c("2\u20133 persons", "4\u20136 persons") %in% csv$hsize_group))
+  expect_true(all(c("hsize_group_code", "hsize_group_label") %in% names(csv)))
+  expect_equal(csv$hsize_group_code, 1:4)
+  expect_true(all(c("2\u20133 persons", "4\u20136 persons") %in% csv$hsize_group_label))
+
+  # Also verify a 4-slot real-data request with NR cells preserves NR alongside all 4 <var>_code / <var>_label pairs
+  req_nr <- .dl_req("")
+  req_nr$REQUEST_METHOD <- "GET"
+  req_nr$PATH_INFO <- "/table"
+  req_nr$QUERY_STRING <- paste0(
+    "pip_id=AGO_2018_IDREA_CON_ALL&analysis_var=welfare",
+    "&measures=mean&column=hsize_group&row=age_group2&superRow=gender&superColumn=area",
+    "&release=", release
+  )
+  req_nr$CONTENT_TYPE <- ""
+  req_nr$HTTP_CONTENT_TYPE <- ""
+  table_nr_res <- .dl_router$call(req_nr)
+  expect_equal(table_nr_res$status, 200L)
+  table_nr_body <- table_nr_res$body
+  if (is.raw(table_nr_body)) table_nr_body <- rawToChar(table_nr_body)
+  table_nr_data <- jsonlite::fromJSON(table_nr_body, simplifyVector = FALSE)$data
+  expect_no_error(piptm::flatten_table_response(table_nr_data))
+
+  res_nr <- .dl_router$call(.dl_req(.dl_json("csv", data = table_nr_data)))
+  expect_equal(res_nr$status, 200L)
+  csv_nr <- data.table::fread(text = rawToChar(res_nr$body), encoding = "UTF-8", colClasses = "character")
+  expect_named(
+    csv_nr,
+    c(
+      "pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line",
+      "gender_code", "gender_label",
+      "age_group2_code", "age_group2_label",
+      "area_code", "area_label",
+      "hsize_group_code", "hsize_group_label",
+      "mean"
+    ),
+    ignore.order = FALSE
+  )
+  expect_true("NR" %in% csv_nr$mean)
+})
+
+test_that("/table/download rejects nonscalar fields and preserves literal codes", {
+  skip_if_not_installed("plumber")
+  skip_if(is.null(.dl_router), "Router could not be created")
+  # Deliberate boundary mutations, not observed survey categories.
+  for (bad in list(list(code = list(unexpected = 7), label = "A"),
+                   list(code = list(7, NULL), label = "A"),
+                   list(codeExtra = 7, labelExtra = "A"),
+                   list(code = 7, label = list(list("A"))))) {
+    data <- .dl_data
+    data[[1L]]$cells[[1L]]$column <- bad
+    res <- .dl_router$call(.dl_req(.dl_json("csv", data)))
+    expect_equal(res$status, 400L)
+    expect_match(res$headers[["Content-Type"]], "application/json")
+  }
+  for (code in c("001", "NA", "null")) {
+    data <- .dl_data
+    data[[1L]]$cells[[1L]]$column$code <- code
+    for (format in c("csv", "rds")) {
+      res <- .dl_router$call(.dl_req(.dl_json(format, data)))
+      expect_equal(res$status, 200L)
+      if (format == "rds") {
+        path <- withr::local_tempfile(fileext = ".rds")
+        writeBin(res$body, path)
+        out <- readRDS(path)
+      } else {
+        out <- data.table::fread(text = rawToChar(res$body),
+                                 colClasses = "character", na.strings = NULL)
+      }
+      expect_identical(out$gender_code[1L], code)
+      expect_identical(out$mean[1L], "4.50")
+    }
+  }
+})
+
+test_that("numeric-only double category codes round-trip through CSV and RDS", {
+  skip_if_not_installed("plumber")
+  skip_if(is.null(.dl_router), "Router could not be created")
+  # Crafted boundary identifiers, not observed survey categories. Insert exact
+  # JSON numbers so test JSON formatting cannot round the request beforehand.
+  codes <- c(1.234567890123456, 1.234567890123457)
+  data <- .dl_data
+  data[[1L]]$cells[[1L]]$column$code <- "CODE_A"
+  data[[1L]]$cells[[2L]]$column$code <- "CODE_B"
+  data[[1L]]$cells[[1L]]$measures$mean <- "NR"
+  missing_cell <- data[[1L]]$cells[[1L]]
+  missing_cell$column["code"] <- list(NULL)
+  data[[1L]]$cells[[3L]] <- missing_cell
+  for (format in c("csv", "rds")) {
+    body <- .dl_json(format, data)
+    body <- sub('"CODE_A"', sprintf("%.17g", codes[1L]), body, fixed = TRUE)
+    body <- sub('"CODE_B"', sprintf("%.17g", codes[2L]), body, fixed = TRUE)
+    res <- .dl_router$call(.dl_req(body))
+    expect_equal(res$status, 200L)
+    if (format == "csv") {
+      expect_identical(res$body[1:3], as.raw(c(0xef, 0xbb, 0xbf)))
+      out <- data.table::fread(text = rawToChar(res$body), colClasses = "character")
+      expect_identical(as.numeric(out$gender_code[1:2]), codes)
+      expect_equal(length(unique(out$gender_code[1:2])), 2L)
+      expect_identical(out$gender_code[3L], "")
+    } else {
+      path <- withr::local_tempfile(fileext = ".rds")
+      writeBin(res$body, path)
+      out <- readRDS(path)
+      expect_type(out$gender_code, "double")
+      expect_identical(out$gender_code, c(codes, NA_real_))
+    }
+    expect_identical(out$mean, c("NR", "5.15", "NR"))
+    expect_identical(out$gender_label, c("Female", "Male", "Female"))
+  }
 })
 
 test_that("/table/download returns a Shape A CSV attachment", {
@@ -124,10 +258,11 @@ test_that("/table/download returns a Shape A CSV attachment", {
   expect_equal(nrow(df), 2L)
   expect_named(
     df,
-    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line", "gender", "mean", "gini"),
+    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line", "gender_code", "gender_label", "mean", "gini"),
     ignore.order = FALSE
   )
-  expect_equal(df$gender, c("Female", "Male"))
+  expect_equal(df$gender_code, c("0", "1"))
+  expect_equal(df$gender_label, c("Female", "Male"))
   expect_equal(df$mean, c("4.50", "5.15"))
   expect_equal(df$gini, c("45.67", ""))
 })
@@ -147,11 +282,15 @@ test_that("/table/download returns a readable Shape A RDS with character measure
   expect_equal(nrow(df), 2L)
   expect_named(
     df,
-    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line", "gender", "mean", "gini"),
+    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line", "gender_code", "gender_label", "mean", "gini"),
     ignore.order = FALSE
   )
   expect_type(df$poverty_line, "double")
   expect_equal(df$poverty_line, c(2.15, 2.15))
+  expect_type(df$gender_code, "integer")
+  expect_equal(df$gender_code, c(0L, 1L))
+  expect_type(df$gender_label, "character")
+  expect_equal(df$gender_label, c("Female", "Male"))
   expect_type(df$mean, "character")
   expect_type(df$gini, "character")
   expect_equal(df$mean, c("4.50", "5.15"))
@@ -271,13 +410,24 @@ test_that("/table/download round-trips the 3-covariate Approach C fixture into C
   expect_equal(nrow(df_csv), 20L)
   expect_named(
     df_csv,
-    c("pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line", "educat4", "area", "gender", "mean"),
+    c(
+      "pip_id", "country_code", "surveyid_year", "welfare_type", "analysis_var", "poverty_line",
+      "educat4_code", "educat4_label",
+      "area_code", "area_label",
+      "gender_code", "gender_label",
+      "mean"
+    ),
     ignore.order = FALSE
   )
-  expect_equal(df_csv$educat4[1L], "None")
-  expect_equal(df_csv$area[1L], "Rural")
-  expect_equal(df_csv$gender[1L], "Female")
+  expect_equal(df_csv$educat4_code[1L], "1")
+  expect_equal(df_csv$educat4_label[1L], "None")
+  expect_equal(df_csv$area_code[1L], "0")
+  expect_equal(df_csv$area_label[1L], "Rural")
+  expect_equal(df_csv$gender_code[1L], "0")
+  expect_equal(df_csv$gender_label[1L], "Female")
   expect_equal(df_csv$mean[1L], "4.50")
+  expect_equal(df_csv$educat4_code[20L], "")
+  expect_equal(df_csv$educat4_label[20L], "Unknown")
 
   # RDS round-trip
   res_rds <- .dl_router$call(.dl_req(.dl_json("rds", data = fx$data)))
@@ -287,7 +437,8 @@ test_that("/table/download round-trips the 3-covariate Approach C fixture into C
   df_rds <- readRDS(tmp)
   expect_equal(nrow(df_rds), 20L)
   expect_equal(df_rds$mean[20L], "10.87")
-  expect_equal(df_rds$educat4[20L], "Unknown")
+  expect_true(is.na(df_rds$educat4_code[20L]))
+  expect_equal(df_rds$educat4_label[20L], "Unknown")
 })
 
 test_that("/table/download rejects legacy flat-row payloads with 400 (never 500)", {

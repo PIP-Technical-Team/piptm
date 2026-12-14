@@ -13,8 +13,8 @@ reset_piptm_env_sup <- reset_piptm_env_tm
 #' (see helper-fixtures.R) that also allocates the temp dirs and returns them
 #' for `activate_sup_fixture()`.
 #'
-#' gender is stored as an integer 0/1 so it doubles as a binary analysis_var
-#' for shares-family measures.
+#' Binary gender groups and a separate binary target support share measures
+#' without using the analysis variable as its own breakdown.
 make_sup_fixture <- function(env = parent.frame()) {
   tmp_arrow    <- withr::local_tempdir(.local_envir = env)
   tmp_manifest <- withr::local_tempdir(.local_envir = env)
@@ -170,11 +170,11 @@ test_that("share-family measures are masked, not exempted, for suppressed cells"
   activate_sup_fixture(fx)
   withr::defer(reset_piptm_env_sup())
 
-  # gender (0/1 integer) acts as binary analysis_var for shares computation
+  # A separate binary target keeps analysis distinct from the gender breakdown.
   expect_warning(
     res <- piptm::table_maker(
       pip_id              = "TST_2020_ECH_INC_ALL",
-      analysis_var        = "gender",
+      analysis_var        = "target",
       measures            = c("pop_share", "target_survey_share"),
       by                  = "gender",
       ppp                 = 2021L,

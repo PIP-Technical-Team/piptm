@@ -30,9 +30,22 @@ table, with columns ordered as:
 \code{poverty_line} (numeric; \code{NA_real_} when \code{NULL}).
 \item Active dimension columns in visual-hierarchy order
 (\code{superRows} \eqn{\rightarrow} \code{rows} \eqn{\rightarrow} \code{superColumns}
-\eqn{\rightarrow} \code{columns}), each named after \code{layout[[slot]]$varname}
-(e.g. \code{educat4}, \code{area}, \code{gender}) and populated with the cell's
-category \code{label} (character). Unused slots (\code{NULL} in \code{layout}) are
+\eqn{\rightarrow} \code{columns}): for each active slot named
+\code{layout[[slot]]$varname} (e.g. \code{educat4}, \code{area}, \code{gender}), two
+adjacent columns are emitted — \verb{<varname>_code} (the cell's category
+\code{code}, inferred per survey/slot as integer for whole numeric codes
+within the supported integer range, otherwise double for numeric codes,
+otherwise character; all-missing slots default to integer).
+Across surveys, double promotes integer and character promotes numeric
+types, using round-trip-safe text for numeric codes. Character codes
+are preserved verbatim, including leading zeros and literal \code{"NA"} or
+\code{"null"}. Absent codes and actual missing values become missing codes
+independently of their labels. Flat singleton wrappers and empty
+containers from the producer are accepted; nested fields are rejected.
+The second
+column is
+\verb{<varname>_label} (the cell's category \code{label} as character;
+\code{NA_character_} when \code{NULL}). Unused slots (\code{NULL} in \code{layout}) are
 omitted; a national table (all slots \code{NULL}) emits zero dimension
 columns.
 \item One character column per measure in the survey's \code{measures} order,

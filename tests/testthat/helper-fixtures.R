@@ -153,7 +153,8 @@ write_fixture_nr_masking_survey <- function(tmp_arrow, tmp_manifest, n = 20L) {
     pip_id                 = "TST_2020_ECH_INC_ALL",
     welfare_ppp_2021_01_02 = seq(1, by = 0.5, length.out = n),
     weight                 = rep_len(c(0.01, 1000), n),
-    gender                 = rep_len(c(0L, 1L), n)
+    gender                 = rep_len(c(0L, 1L), n),
+    target                 = rep_len(c(1L, 0L), n)
   )
 
   dir_path <- file.path(

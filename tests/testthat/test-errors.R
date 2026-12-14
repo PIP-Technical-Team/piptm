@@ -211,7 +211,27 @@ test_that("pip_lookup() aborts carry user_message while preserving developer con
   )
 })
 
-test_that("table_maker() empty pip_id and filter_base errors carry user_message", {
+test_that("cell explanation validation preserves diagnostics and user-safe messages", {
+  cases <- list(
+    list(args = list(analysis_var = NULL, measures = "mean"),
+         field = "analysis_var", message = "Please select one valid analysis variable."),
+    list(args = list(analysis_var = "welfare", measures = character()),
+         field = "measures", message = "Please select at least one valid statistic."),
+    list(args = list(analysis_var = "welfare", measures = "mean", poverty_line = -1),
+         field = "poverty_line", message = .PIPTM_POVERTY_LINE_USER_ERROR),
+    list(args = list(analysis_var = "welfare", measures = "mean", ppp = 2017.5),
+         field = "ppp",
+         message = "Please select a valid positive whole-number PPP reference year.")
+  )
+  for (case in cases) {
+    cnd <- tryCatch(do.call(build_cell_explanation, case$args), error = identity)
+    expect_s3_class(cnd, "piptm_error")
+    expect_match(conditionMessage(cnd), case$field, fixed = TRUE)
+    expect_identical(piptm_user_error_message(cnd), case$message)
+  }
+})
+
+test_that("table_maker() empty pip_id and malformed filter errors carry user_message", {
   cnd_empty <- tryCatch(
     table_maker(pip_id = character(0), analysis_var = "welfare", measures = "mean"),
     error = function(e) e
@@ -223,13 +243,13 @@ test_that("table_maker() empty pip_id and filter_base errors carry user_message"
     "No surveys matched your selection. Please select at least one available country and survey year."
   )
 
-  cnd_fb_empty <- tryCatch(
-    table_maker(pip_id = "COL_2010_ECH_INC_ALL", analysis_var = "welfare", measures = "mean", filter_base = list()),
+  cnd_fb_unreadable <- tryCatch(
+    table_maker(pip_id = "COL_2010_ECH_INC_ALL", analysis_var = "welfare", measures = "mean", filter_base = list(1L)),
     error = function(e) e
   )
-  expect_s3_class(cnd_fb_empty, "piptm_error")
+  expect_s3_class(cnd_fb_unreadable, "piptm_error")
   expect_identical(
-    piptm_user_error_message(cnd_fb_empty),
+    piptm_user_error_message(cnd_fb_unreadable),
     .PIPTM_SAMPLE_FILTER_UNREADABLE_USER_ERROR
   )
 
